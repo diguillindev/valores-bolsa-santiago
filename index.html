@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ticker Bolsa - Datos Reales API</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+        }
+
+        .bolsa-ticker-container {
+            background: #ffffff;
+            border-bottom: 3px solid #e0e0e0;
+            padding: 15px 0;
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .bolsa-ticker-wrapper {
+            display: flex;
+            align-items: center;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 0 20px;
+        }
+
+        .bolsa-static {
+            display: flex;
+            gap: 30px;
+            padding-right: 40px;
+            border-right: 2px solid #dee2e6;
+            flex-shrink: 0;
+            background: #f8f9fa;
+            padding: 15px 25px;
+            border-radius: 8px;
+        }
+
+        .bolsa-item {
+            text-align: left;
+            min-width: 140px;
+        }
+
+        .bolsa-item .nombre {
+            font-size: 11px;
+            color: #6c757d;
+            text-transform: uppercase;
+            font-weight: 700;
+            margin-bottom: 4px;
+            letter-spacing: 0.8px;
+        }
+
+        .bolsa-item .valor {
+            font-size: 20px;
+            font-weight: 800;
+            color: #212529;
+            display: block;
+            line-height: 1.2;
+        }
+
+        .bolsa-item .unidad {
+            font-size: 11px;
+            color: #6c757d;
+            margin-top: 2px;
+            display: block;
+        }
+
+        .bolsa-item .fecha {
+            font-size: 10px;
+            color: #adb5bd;
+            margin-top: 2px;
+            display: block;
+        }
+
+        .loading {
+            color: #6c757d;
+            font-style: italic;
+            font-size: 14px;
+        }
+
+        .error {
+            color: #dc3545;
+            font-size: 12px;
+        }
+
+        /* Carrusel */
+        .bolsa-carousel {
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+            margin-left: 30px;
+            mask-image: linear-gradient(to right, transparent, black 5%, black 95%, transparent);
+            -webkit-mask-image: linear-gradient(to right, transparent, black 5%, black 95%, transparent);
+        }
+
+        .bolsa-carousel-track {
+            display: flex;
+            gap: 50px;
+            animation: scroll 30s linear infinite;
+            width: max-content;
+            padding: 10px 0;
+        }
+
+        .bolsa-carousel:hover .bolsa-carousel-track {
+            animation-play-state: paused;
+        }
+
+        @keyframes scroll {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-50%); }
+        }
+
+        @media (max-width: 768px) {
+            .bolsa-static {
+                gap: 15px;
+                padding: 10px 15px;
+            }
+            .bolsa-item {
+                min-width: 100px;
+            }
+            .bolsa-item .valor {
+                font-size: 16px;
+            }
+        }
+
+        .debug-info {
+            margin-top: 20px;
+            padding: 10px;
+            background: #e9ecef;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="bolsa-ticker-container" id="bolsaTicker">
+        <div class="bolsa-ticker-wrapper">
+            <!-- Datos estáticos principales -->
+            <div class="bolsa-static" id="bolsaStatic">
+                <div class="bolsa-item">
+                    <div class="nombre">IPSA</div>
+                    <div class="valor loading" id="ipsaValor">Cargando...</div>
+                    <div class="unidad" id="ipsaUnidad">--</div>
+                    <div class="fecha" id="ipsaFecha">--</div>
+                </div>
+                <div class="bolsa-item">
+                    <div class="nombre">UF</div>
+                    <div class="valor loading" id="ufValor">Cargando...</div>
+                    <div class="unidad" id="ufUnidad">--</div>
+                    <div class="fecha" id="ufFecha">--</div>
+                </div>
+                <div class="bolsa-item">
+                    <div class="nombre">DÓLAR</div>
+                    <div class="valor loading" id="dolarValor">Cargando...</div>
+                    <div class="unidad" id="dolarUnidad">--</div>
+                    <div class="fecha" id="dolarFecha">--</div>
+                </div>
+            </div>
+            
+            <!-- Carrusel con otros indicadores reales de la API -->
+            <div class="bolsa-carousel">
+                <div class="bolsa-carousel-track" id="bolsaCarousel">
+                    <!-- Se llena dinámicamente con datos reales -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="debug-info" id="debugInfo" style="display: none;"></div>
+
+    <script>
+        (function() {
+            'use strict';
+            
+            const API_URL = 'https://findic.cl/api/';
+            const DEBUG = true;
+            
+            function log(msg, data) {
+                console.log(msg, data);
+                if (DEBUG) {
+                    const debugDiv = document.getElementById('debugInfo');
+                    debugDiv.style.display = 'block';
+                    debugDiv.innerHTML += `<div>${new Date().toLocaleTimeString()}: ${msg}</div>`;
+                }
+            }
+
+            function formatearNumero(numero, esMoneda = false) {
+                if (numero === null || numero === undefined || isNaN(numero)) return '--';
+                
+                let num = parseFloat(numero);
+                
+                if (esMoneda) {
+                    return '$ ' + num.toLocaleString('es-CL', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                    });
+                }
+                
+                return num.toLocaleString('es-CL', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                });
+            }
+
+            function formatearFecha(fechaStr) {
+                if (!fechaStr) return '';
+                const fecha = new Date(fechaStr);
+                return fecha.toLocaleDateString('es-CL');
+            }
+
+            // Crear item del carrusel (sin variación, solo datos reales)
+            function crearItemCarrusel(nombre, valor, unidad, fecha) {
+                return `
+                    <div class="bolsa-item" style="display: inline-block; padding: 0 30px; border-left: 1px solid #dee2e6;">
+                        <div class="nombre">${nombre}</div>
+                        <div class="valor">${formatearNumero(valor, unidad === 'Pesos' || unidad === 'Dólar')}</div>
+                        <div class="unidad">${unidad}</div>
+                        <div class="fecha">${formatearFecha(fecha)}</div>
+                    </div>
+                `;
+            }
+
+            // Cargar datos desde la API
+            async function cargarDatos() {
+                try {
+                    log('🚀 Consultando API...');
+                    
+                    const response = await fetch(API_URL, {
+                        headers: {
+                            "Content-Type": "application/json",
+                            "Access-Control-Allow-Origin": "*"
+                        },
+                        method: "GET"
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}`);
+                    }
+                    
+                    const data = await response.json();
+                    log('✅ Datos recibidos:', data);
+                    
+                    // Actualizar IPSA
+                    if (data.ipsa) {
+                        document.getElementById('ipsaValor').textContent = formatearNumero(data.ipsa.valor);
+                        document.getElementById('ipsaValor').classList.remove('loading');
+                        document.getElementById('ipsaUnidad').textContent = data.ipsa.unidad_medida;
+                        document.getElementById('ipsaFecha').textContent = formatearFecha(data.ipsa.fecha);
+                    }
+                    
+                    // Actualizar UF
+                    if (data.uf) {
+                        document.getElementById('ufValor').textContent = formatearNumero(data.uf.valor, true);
+                        document.getElementById('ufValor').classList.remove('loading');
+                        document.getElementById('ufUnidad').textContent = data.uf.unidad_medida;
+                        document.getElementById('ufFecha').textContent = formatearFecha(data.uf.fecha);
+                    }
+                    
+                    // Actualizar Dólar
+                    if (data.dolar) {
+                        document.getElementById('dolarValor').textContent = formatearNumero(data.dolar.valor, true);
+                        document.getElementById('dolarValor').classList.remove('loading');
+                        document.getElementById('dolarUnidad').textContent = data.dolar.unidad_medida;
+                        document.getElementById('dolarFecha').textContent = formatearFecha(data.dolar.fecha);
+                    }
+                    
+                    // Generar carrusel con los demás indicadores disponibles
+                    generarCarrusel(data);
+                    
+                } catch (error) {
+                    log('❌ Error:', error.message);
+                    document.getElementById('ipsaValor').textContent = 'Error';
+                    document.getElementById('ufValor').textContent = 'Error';
+                    document.getElementById('dolarValor').textContent = 'Error';
+                }
+            }
+
+            // Generar carrusel con datos REALES de la API (sin inventar)
+            function generarCarrusel(data) {
+                const carousel = document.getElementById('bolsaCarousel');
+                let itemsHTML = '';
+                
+                // Mapeo de indicadores adicionales disponibles en la API
+                const indicadores = [
+                    { key: 'euro', nombre: 'EURO' },
+                    { key: 'libra_cobre', nombre: 'LIBRA COBRE' },
+                    { key: 'bitcoin', nombre: 'BITCOIN' },
+                    { key: 'ethereum', nombre: 'ETHEREUM' },
+                    { key: 'ipc', nombre: 'IPC' },
+                    { key: 'tpm', nombre: 'TPM' },
+                    { key: 'imacec', nombre: 'IMACEC' },
+                    { key: 'utm', nombre: 'UTM' },
+                    { key: 'yen', nombre: 'YEN' },
+                    { key: 'ivp', nombre: 'IVP' },
+                    { key: 'tasa_desempleo', nombre: 'DESEMPLEO' },
+                    { key: 'monero', nombre: 'MONERO' },
+                    { key: 'solana', nombre: 'SOLANA' }
+                ];
+                
+                indicadores.forEach(ind => {
+                    if (data[ind.key]) {
+                        const item = data[ind.key];
+                        itemsHTML += crearItemCarrusel(
+                            ind.nombre, 
+                            item.valor, 
+                            item.unidad_medida, 
+                            item.fecha
+                        );
+                    }
+                });
+                
+                // Si no hay suficientes items, duplicar lo que tenemos
+                if (itemsHTML === '') {
+                    itemsHTML = '<div class="bolsa-item" style="padding: 0 30px;">No hay datos adicionales</div>';
+                }
+                
+                // Duplicar para crear loop infinito
+                carousel.innerHTML = itemsHTML + itemsHTML;
+            }
+
+            // Inicializar
+            cargarDatos();
+            
+            // Actualizar cada 5 minutos (la API se actualiza diariamente, pero consultamos por si acaso)
+            setInterval(cargarDatos, 300000);
+            
+        })();
+    </script>
+
+</body>
+</html>
